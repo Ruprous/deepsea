@@ -1,0 +1,30 @@
+{
+    "site": "Ruprous",
+    "titleSuffix": "｜Ruprous",
+    "pages": {
+        "/": {
+            "title": "Ruprous（ラプラス）｜ポートフォリオ",
+            "description": "Ruprous（ラプラス）のポートフォリオ。グラフィックデザイン、ロゴ、映像制作の実績を掲載しています。"
+        },
+        "/work": {
+            "title": "Work｜Ruprous",
+            "description": "Ruprous の制作実績一覧。ジャケット、ロゴ、サムネイル、MVなど。"
+        },
+        "/lab": {
+            "title": "Lab｜Ruprous",
+            "description": "Ruprous が制作したツール、拡張機能、Webサイトなどの一覧です。"
+        },
+        "/about": {
+            "title": "About｜Ruprous",
+            "description": "Ruprous（ラプラス）の自己紹介と対応可能ジャンルを掲載しています。"
+        },
+        "/origin": {
+            "title": "Origin｜Ruprous",
+            "description": "Ruprous の創作活動の原点を紹介するページです。"
+        },
+        "/contact": {
+            "title": "Contact｜Ruprous",
+            "description": "Ruprous への制作のご依頼・ご相談はこちらから。"
+        }
+    }
+}

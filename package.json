@@ -10,6 +10,7 @@
     "dev": "vite",
     "prebuild": "npm run optimize:images && npm run generate:feed",
     "build": "tsc -b && vite build",
+    "postbuild": "node scripts/prerender.mjs",
     "lint": "eslint .",
     "preview": "vite preview"
   },
