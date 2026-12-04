@@ -3,7 +3,7 @@
 //   /lab, /about, /origin, /contact も同じ（/lab/<id> は dist/lab/<id>.html）
 // 各 HTML は <title>・description・canonical・OGP を差し替え、#root に静的な本文を入れる。
 // 本文は React の createRoot が描画時に置き換える。見た目は変えない。
-// OGP 画像は dist/images/_gen/ogp/ に 幅1200px 以下の JPEG を作る。
+// OGP 画像は dist/images/_gen/ogp/ に JPEG を作る（横長は幅1200px以下、縦長などは 1200x630 に収める）。
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -15,6 +15,9 @@ const dist = path.join(root, 'dist')
 const publicDir = path.join(root, 'public')
 const SITE = 'https://ruprous.me'
 const OGP_WIDTH = 1200
+const OGP_HEIGHT = 630
+const OGP_RATIO_MIN = 1.4
+const OGP_RATIO_MAX = 2.1
 const DEFAULT_OGP = { url: `${SITE}/og-image.png?v=2`, width: 1200, height: 630 }
 const MARK = '<!--ssg-->'
 
@@ -64,19 +67,43 @@ async function youtubeThumb(id) {
   return { url: `https://img.youtube.com/vi/${id}/mqdefault.jpg`, width: 320, height: 180 }
 }
 
+/**
+ * 横長（比率 OGP_RATIO_MIN〜MAX）の画像は 幅1200px 以下にそのまま縮める。
+ * 縦長・正方形ぎみ・極端な横長は SNS で比率注意になるので、1200x630 に収める：
+ * 作品は切らずに全体を載せ、余白には作品自身をぼかして敷く。
+ */
+async function makeOgp(src, out) {
+  const open = () => sharp(src, { limitInputPixels: false }).rotate().flatten({ background: '#ffffff' })
+  const m = await sharp(src, { limitInputPixels: false }).metadata()
+  const [w, h] = (m.orientation ?? 1) >= 5 ? [m.height, m.width] : [m.width, m.height]
+  const ratio = w / h
+  const jpeg = { quality: 82, mozjpeg: true }
+
+  if (ratio >= OGP_RATIO_MIN && ratio <= OGP_RATIO_MAX) {
+    return open().resize({ width: OGP_WIDTH, withoutEnlargement: true }).jpeg(jpeg).toFile(out)
+  }
+  const pad = ratio > OGP_RATIO_MAX ? 30 : 0 // 極端な横長は上下左右に少し余白、縦長・正方形ぎみは高さいっぱい
+  const fg = await open()
+    .resize({ width: OGP_WIDTH - pad * 2, height: OGP_HEIGHT - pad * 2, fit: 'inside' })
+    .png()
+    .toBuffer()
+  const bg = await open()
+    .resize({ width: OGP_WIDTH, height: OGP_HEIGHT, fit: 'cover' })
+    .blur(28)
+    .linear(0.88, 255 * 0.12) // 少し白に寄せて、前の作品を目立たせる
+    .png()
+    .toBuffer()
+  return sharp(bg).composite([{ input: fg, gravity: 'centre' }]).jpeg(jpeg).toFile(out)
+}
+
 async function ogpImage(kind, e) {
   if (e.thumbnail?.startsWith('/')) {
     const src = path.join(publicDir, e.thumbnail.split('?')[0])
     if (existsSync(src)) {
       const rel = `images/_gen/ogp/${kind}/${e.id}.jpg`
       await mkdir(path.join(dist, path.dirname(rel)), { recursive: true })
-      const info = await sharp(src, { limitInputPixels: false })
-        .rotate()
-        .flatten({ background: '#ffffff' })
-        .resize({ width: OGP_WIDTH, withoutEnlargement: true })
-        .jpeg({ quality: 82, mozjpeg: true })
-        .toFile(path.join(dist, rel))
-      return { url: `${SITE}/${rel}`, width: info.width, height: info.height }
+      const { width, height } = await makeOgp(src, path.join(dist, rel))
+      return { url: `${SITE}/${rel}`, width, height }
     }
     console.warn(`[prerender] サムネイルが見つからない: ${e.id} ${e.thumbnail}`)
   } else if (e.thumbnail) {
