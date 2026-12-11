@@ -1,4 +1,5 @@
 // vite build のあとに実行し、dist/index.html を雛形に URL ごとの HTML と sitemap.xml を書き出す。
+// sitemap.xml には、詳細ページに載るサイト内の画像も入れる（Google の画像サイトマップ拡張）。
 //   /            -> dist/index.html          /work       -> dist/work.html       /work/<id> -> dist/work/<id>.html
 //   /lab, /about, /origin, /contact も同じ（/lab/<id> は dist/lab/<id>.html）
 // 各 HTML は <title>・description・canonical・OGP を差し替え、#root に静的な本文を入れる。
@@ -52,6 +53,9 @@ const fullSrc = src =>
   src.startsWith('/images/') && /\.(jpe?g|png)$/i.test(src)
     ? src.replace('/images/', '/images/_gen/full/').replace(/\.[^./]+$/, '.webp')
     : src
+
+/** 詳細ページに載るサイト内の画像（メイン → ギャラリーの順）。YouTube など外部の画像は含めない */
+const pageImages = e => [e.thumbnail, ...(e.images ?? [])].filter(src => src?.startsWith('/')).map(fullSrc)
 
 // ── OGP 画像 ──────────────────────────────────────────────
 async function youtubeThumb(id) {
@@ -156,6 +160,8 @@ function detailBody(e) {
     `<article><h1>${escText(e.title)}</h1>`,
     e.thumbnail ? `<p><img src="${escAttr(fullSrc(e.thumbnail))}" alt="${escAttr(e.title)}" style="max-width:100%;height:auto" /></p>` : '',
     ...(e.sections ?? []).map(s => `<section>${s.heading ? `<h2>${escText(s.heading)}</h2>` : ''}<p>${multiline(s.body)}</p></section>`),
+    ...(e.images ?? []).map((src, i) =>
+      `<p><img src="${escAttr(fullSrc(src))}" alt="${escAttr(`${e.title} - ${i + 1}`)}" loading="lazy" style="max-width:100%;height:auto" /></p>`),
     e.client?.length ? `<p>クライアント：${e.client.map(escText).join('、')}</p>` : '',
     credits.length ? `<h2>クレジット</h2><ul>${credits.join('')}</ul>` : '',
     e.date ? `<p>日付：${escText(fmtDate(e.date))}</p>` : '',
@@ -208,6 +214,7 @@ details.forEach(([kind, e], i) => pages.push({
   image: images[i],
   imageAlt: images[i] === DEFAULT_OGP ? undefined : e.title, // 既定画像のときは雛形の alt（サイトの説明）のまま
   body: detailBody(e),
+  images: pageImages(e),
 }))
 
 for (const p of pages) {
@@ -218,11 +225,14 @@ for (const p of pages) {
 
 const sitemap = [
   '<?xml version="1.0" encoding="UTF-8"?>',
-  '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-  ...pages.map(p => `  <url><loc>${SITE}${p.url === '/' ? '/' : p.url}</loc></url>`),
+  '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">',
+  ...pages.map(p => {
+    const images = (p.images ?? []).map(src => `<image:image><image:loc>${escText(`${SITE}${encodeURI(src)}`)}</image:loc></image:image>`)
+    return `  <url><loc>${SITE}${p.url}</loc>${images.join('')}</url>`
+  }),
   '</urlset>',
   '',
 ].join('\n')
 await writeFile(path.join(dist, 'sitemap.xml'), sitemap, 'utf8')
 
-console.log(`[prerender] ${pages.length} pages (固定 ${Object.keys(seo.pages).length} / 作品 ${works.length} / Lab ${lab.length}) + sitemap.xml`)
+console.log(`[prerender] ${pages.length} pages (固定 ${Object.keys(seo.pages).length} / 作品 ${works.length} / Lab ${lab.length}) + sitemap.xml (画像 ${pages.reduce((n, p) => n + (p.images?.length ?? 0), 0)} 件)`)
