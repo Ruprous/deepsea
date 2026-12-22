@@ -347,6 +347,22 @@
                      ]
     },
     {
+        "id":  "hanamichi-roro-logo",
+        "title":  "花道ロロ ロゴ",
+        "client":  ["花道ロロ"],
+        "date":  "2026-12-22",
+        "thumbnail":  "/images/works/hanamichi-roro-logo.jpg",
+        "credit":  [],
+        "links":  [],
+        "types":  ["Logo"],
+        "sections":  [
+                         {
+                             "heading":  "概要",
+                             "body":  "花道ロロ様のロゴを制作しました。"
+                         }
+                     ]
+    },
+    {
         "id":  "ks-logo",
         "title":  "K's ロゴ",
         "client":  ["K's"],
