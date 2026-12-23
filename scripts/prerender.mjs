@@ -2,10 +2,11 @@
 // sitemap.xml には、詳細ページに載るサイト内の画像も入れる（Google の画像サイトマップ拡張）。
 //   /            -> dist/index.html          /work       -> dist/work.html       /work/<id> -> dist/work/<id>.html
 //   /lab, /about, /origin, /contact も同じ（/lab/<id> は dist/lab/<id>.html）
+// src/data/redirects.json（旧id → 新id）は、旧URLに転送ページ dist/<kind>/<旧id>.html を書き出す（OGP は新URLと同じ）。
 // 各 HTML は <title>・description・canonical・OGP を差し替え、#root に静的な本文を入れる。
 // 本文は React の createRoot が描画時に置き換える。見た目は変えない。
 // OGP 画像は dist/images/_gen/ogp/ に JPEG を作る（横長は幅1200px以下、縦長などは 1200x630 に収める）。
-import { readFile, writeFile, mkdir } from 'node:fs/promises'
+import { readFile, writeFile, mkdir, copyFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -177,11 +178,15 @@ function setMeta(html, attr, key, content) {
   return html.replace(re, (_, indent, nl = '') => (content == null ? '' : `${indent}<meta ${attr}="${key}" content="${escAttr(content)}" />${nl}`))
 }
 
-function render({ url, title, description, image, imageAlt, body }) {
+function render({ url, title, description, image, imageAlt, body, redirectFrom }) {
   const canonical = url === '/' ? `${SITE}/` : `${SITE}${url}`
   let html = template
   if (!html.includes('<title>Ruprous</title>')) throw new Error('雛形に <title>Ruprous</title> が無い')
-  html = html.replace('<title>Ruprous</title>', () => `<title>${escText(title)}</title>`)
+  // redirectFrom がある時は、旧URLに置く転送ページ。新URLのページと同じ内容・同じOGPで、開いた人だけ新URLへ飛ばす
+  const jump = redirectFrom
+    ? `\n    <meta http-equiv="refresh" content="0;url=${escAttr(url)}" />\n    <script>location.replace(${JSON.stringify(url)}+location.search+location.hash)</script>`
+    : ''
+  html = html.replace('<title>Ruprous</title>', () => `<title>${escText(title)}</title>${jump}`)
   html = setMeta(html, 'name', 'description', description)
   html = html.replace(/(<meta\s+name="description"[^>]*\/>)(\r?\n)([ \t]*)/, (_, tag, nl, indent) =>
     `${tag}${nl}${indent}<link rel="canonical" href="${escAttr(canonical)}" />${nl}${indent}`)
@@ -223,6 +228,23 @@ for (const p of pages) {
   await writeFile(file, render(p), 'utf8')
 }
 
+// 旧id → 新id の転送ページ（SNS に貼った旧URLを生かすため）。sitemap には入れない
+const redirects = await readJson(path.join(root, 'src', 'data', 'redirects.json'))
+let redirectCount = 0
+for (const [kind, map] of Object.entries(redirects)) {
+  for (const [from, to] of Object.entries(map)) {
+    if (!/^[A-Za-z0-9_-]+$/.test(from)) throw new Error(`転送元の id が URL に向かない: ${from}`)
+    const target = pages.find(p => p.url === `/${kind}/${to}`)
+    if (!target) throw new Error(`転送先が存在しない: /${kind}/${to}（転送元 ${from}）`)
+    if (pages.some(p => p.url === `/${kind}/${from}`)) throw new Error(`転送元が実在の作品と重なっている: /${kind}/${from}`)
+    await writeFile(path.join(dist, kind, `${from}.html`), render({ ...target, redirectFrom: `/${kind}/${from}` }), 'utf8')
+    // 旧URLの時代に SNS などが覚えた OGP 画像のURLも、同じ画像で生かしておく
+    const ogpNew = path.join(dist, 'images', '_gen', 'ogp', kind, `${to}.jpg`)
+    if (existsSync(ogpNew)) await copyFile(ogpNew, path.join(dist, 'images', '_gen', 'ogp', kind, `${from}.jpg`))
+    redirectCount++
+  }
+}
+
 const sitemap = [
   '<?xml version="1.0" encoding="UTF-8"?>',
   '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">',
@@ -235,4 +257,4 @@ const sitemap = [
 ].join('\n')
 await writeFile(path.join(dist, 'sitemap.xml'), sitemap, 'utf8')
 
-console.log(`[prerender] ${pages.length} pages (固定 ${Object.keys(seo.pages).length} / 作品 ${works.length} / Lab ${lab.length}) + sitemap.xml (画像 ${pages.reduce((n, p) => n + (p.images?.length ?? 0), 0)} 件)`)
+console.log(`[prerender] ${pages.length} pages (固定 ${Object.keys(seo.pages).length} / 作品 ${works.length} / Lab ${lab.length}) + sitemap.xml (画像 ${pages.reduce((n, p) => n + (p.images?.length ?? 0), 0)} 件) + 転送 ${redirectCount} 件`)
